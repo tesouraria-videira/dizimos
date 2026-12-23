@@ -44,6 +44,10 @@
   .mes td{background:#faf8f4;font-weight:600}
   .small{font-size:13px;color:var(--mut)}
   .linkbtn{background:none;color:var(--vinho);padding:0;border:0;font-size:14px;text-decoration:underline}
+  .det{border-bottom:1px solid var(--line);padding:6px 0}
+  .det summary{cursor:pointer;padding:8px 4px;font-weight:600}
+  .det table{margin:4px 0 10px}
+  @media print{.det{break-inside:avoid}}
   @media print{header button,.noprint{display:none!important} body{background:#fff} .card{border:0}}
 </style>
 </head>
@@ -169,29 +173,34 @@ async function carregaLanc(igreja, cod){
   const { data, error } = await sb.from("lancamentos").select("data,valor_centavos,forma").eq("igreja",igreja).eq("cod",cod).order("data",{ascending:false});
   if (error) throw error; return data;
 }
-function htmlExtrato(p, lanc){
-  const anos = [...new Set(lanc.map(l=>l.data.slice(0,4)))].sort().reverse();
-  const ano = anos[0] || String(new Date().getFullYear());
-  const doAno = lanc.filter(l=>l.data.startsWith(ano));
+const CACHE = {};
+function htmlExtrato(p, lanc, anoEscolhido){
+  const k = p.igreja+"|"+p.cod; CACHE[k] = {p, lanc};
+  const anos = [...new Set(lanc.map(l=>l.data.slice(0,4)).concat(["2026"]))].sort().reverse();
+  const ano = anoEscolhido || anos[0];
+  const doAno = lanc.filter(l=>l.data.startsWith(ano)).sort((a,b)=>a.data.localeCompare(b.data));
   const total = doAno.reduce((s,l)=>s+l.valor_centavos,0);
-  const meses = new Set(doAno.map(l=>l.data.slice(5,7))).size;
-  let linhas = "", mesAtual = "";
-  for (const l of lanc){
-    const m = l.data.slice(0,7);
-    if (m !== mesAtual){
-      mesAtual = m;
-      const tm = lanc.filter(x=>x.data.startsWith(m)).reduce((s,x)=>s+x.valor_centavos,0);
-      linhas += `<tr class="mes"><td colspan="2">${MESES[+m.slice(5)-1]} de ${m.slice(0,4)}</td><td class="v">${brl(tm)}</td></tr>`;
-    }
-    linhas += `<tr><td>${dataBR(l.data)}</td><td>${esc(l.forma)}</td><td class="v">${brl(l.valor_centavos)}</td></tr>`;
-  }
-  return `<div class="card">
+  const porMes = Array.from({length:12}, (_,i)=>doAno.filter(l=>+l.data.slice(5,7)===i+1));
+  const meses = porMes.filter(m=>m.length).length;
+  const seletor = anos.length>1 ? `<select class="noprint" style="width:auto" onchange="trocarAno('${k}',this.value)">${anos.map(a=>`<option${a===ano?" selected":""}>${a}</option>`).join("")}</select>` : "";
+  const resumo = porMes.map((m,i)=>`<tr><td>${MESES[i]}</td><td class="v">${m.length||"—"}</td><td class="v">${m.length?brl(m.reduce((s,l)=>s+l.valor_centavos,0)):"—"}</td></tr>`).join("")
+    + `<tr class="mes"><td>Total de ${ano}</td><td class="v">${doAno.length}</td><td class="v">${brl(total)}</td></tr>`;
+  const detalhe = porMes.map((m,i)=>!m.length?"":`<details class="det"><summary>${MESES[i]} de ${ano} · ${m.length} lançamento${m.length>1?"s":""} · ${brl(m.reduce((s,l)=>s+l.valor_centavos,0))}</summary>
+      <table><thead><tr><th>Data</th><th>Forma</th><th class="v">Valor</th></tr></thead><tbody>${m.map(l=>`<tr><td>${dataBR(l.data)}</td><td>${esc(l.forma)}</td><td class="v">${brl(l.valor_centavos)}</td></tr>`).join("")}</tbody></table></details>`).join("");
+  return `<div id="ext-${k}"><div class="card">
     <div class="row" style="align-items:center"><div><h2 style="margin:0">${esc(p.nome)}</h2><span class="small">${esc(p.funcao||"")} · Videira ${esc(p.igreja==="POA"?"Porto Alegre":p.igreja)}</span></div>
-    <div style="flex:0" class="noprint"><button class="sec" onclick="window.print()">Imprimir</button></div></div>
-    <div class="tot" style="margin-top:16px"><div><span>Total em ${ano}</span><b>${brl(total)}</b></div><div><span>Lançamentos em ${ano}</span><b>${doAno.length}</b></div><div><span>Meses com dízimo</span><b>${meses}</b></div></div>
+    <div style="flex:0;display:flex;gap:8px" class="noprint">${seletor}<button class="sec" onclick="window.print()">Imprimir</button></div></div>
+    <div class="tot" style="margin-top:16px"><div><span>Total em ${ano}</span><b>${brl(total)}</b></div><div><span>Lançamentos em ${ano}</span><b>${doAno.length}</b></div><div><span>Meses com dízimo em ${ano}</span><b>${meses} de 12</b></div></div>
   </div>
-  <div class="card">${lanc.length ? `<table><thead><tr><th>Data</th><th>Forma</th><th class="v">Valor</th></tr></thead><tbody>${linhas}</tbody></table>` : "<p>Nenhum lançamento encontrado.</p>"}
-  <p class="small" style="margin-top:14px">Lançamentos registrados pela tesouraria. Encontrou algo diferente do que você entregou? Fale com a tesouraria: tesouraria@videirapoa.com.br</p></div>`;
+  <div class="card"><h3 style="margin-top:0">Resumo de ${ano}, mês a mês</h3>
+    <table><thead><tr><th>Mês</th><th class="v">Lançamentos</th><th class="v">Total</th></tr></thead><tbody>${resumo}</tbody></table>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Lançamentos de ${ano}</h3>${doAno.length ? `<p class="small noprint">Toque em um mês para ver cada lançamento.</p>${detalhe}` : "<p>Nenhum lançamento encontrado neste ano.</p>"}
+  <p class="small" style="margin-top:14px">Lançamentos registrados pela tesouraria. Encontrou algo diferente do que você entregou? Fale com a tesouraria: tesouraria@videirapoa.com.br</p></div></div>`;
+}
+function trocarAno(k, ano){
+  const c = CACHE[k], el = document.getElementById("ext-"+k);
+  if (c && el) el.outerHTML = htmlExtrato(c.p, c.lanc, ano);
 }
 
 // ---------- Admin ----------
@@ -289,6 +298,7 @@ async function iniciar(){
   for (const p of PESSOAS) html += htmlExtrato(p, await carregaLanc(p.igreja,p.cod));
   $("extrato").innerHTML = html;
 }
+window.addEventListener('beforeprint',()=>document.querySelectorAll('details.det').forEach(d=>d.open=true));
 iniciar();
 </script>
 </body>
