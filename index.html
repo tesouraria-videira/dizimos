@@ -64,7 +64,7 @@
       <button id="btnCodigo" style="width:100%">Receber código</button>
     </div>
     <div id="passo2" class="hide">
-      <p>Enviamos um código para <b id="emailMostra"></b>. Confira também a caixa de spam.</p>
+      <p>Enviamos um e-mail para <b id="emailMostra"></b>. Digite abaixo o código que veio nele, ou simplesmente clique no link do e-mail. Confira também a caixa de spam.</p>
       <label for="codigo">Código recebido</label>
       <input id="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="000000">
       <div class="row" style="margin-top:12px">
@@ -144,7 +144,7 @@ $("btnCodigo").onclick = async () => {
   const email = $("email").value.trim().toLowerCase();
   if (!/^\S+@\S+\.\S+$/.test(email)) return msg($("msgLogin"),"Digite um e-mail válido.","erro");
   $("btnCodigo").disabled = true; msg($("msgLogin"),"Enviando…");
-  const { error } = await sb.auth.signInWithOtp({ email, options:{ shouldCreateUser:true } });
+  const { error } = await sb.auth.signInWithOtp({ email, options:{ shouldCreateUser:true, emailRedirectTo: location.origin + location.pathname } });
   $("btnCodigo").disabled = false;
   if (error) return msg($("msgLogin"), /rate|seconds/i.test(error.message) ? "Aguarde um minuto antes de pedir outro código." : "Não foi possível enviar o código: " + error.message, "erro");
   $("emailMostra").textContent = email; $("passo1").classList.add("hide"); $("passo2").classList.remove("hide");
