@@ -257,20 +257,50 @@ function trimestres(){
   out.splice(1,0,atual); return out;
 }
 async function carregaAvisos(){
-  const { data } = await sb.from("avisos").select("*").order("enviado_em",{ascending:false}).limit(20);
-  $("tbAvisos").innerHTML = (data||[]).map(a=>`<tr><td>${esc(a.trimestre)}</td><td>${new Date(a.enviado_em).toLocaleString("pt-BR")}</td><td class="small">${esc(a.enviado_por)}</td><td class="v">${a.destinatarios??""}</td><td class="v">${a.falhas??""}</td></tr>`).join("") || "<tr><td colspan='5' class='small'>Nenhum envio ainda.</td></tr>";
+  const { data } = await sb.from("avisos_resumo").select("*").order("ultimo_envio",{ascending:false}).limit(20);
+  $("tbAvisos").innerHTML = (data||[]).map(a=>`<tr><td>${esc(a.trimestre)}</td><td>${new Date(a.ultimo_envio).toLocaleString("pt-BR")}</td><td class="small">tesouraria</td><td class="v">${a.enviados}</td><td class="v">${a.falhas ? `<button class="linkbtn" onclick="verFalhas('${esc(a.trimestre)}')">${a.falhas}</button>` : 0}</td></tr>`).join("") || "<tr><td colspan='5' class='small'>Nenhum envio ainda.</td></tr>";
+}
+async function verFalhas(tri){
+  const { data } = await sb.from("avisos_envios").select("nome,email,erro").eq("trimestre",tri).eq("status","falha").order("nome");
+  alert(`Não receberam o aviso do ${tri}:\n\n` + (data||[]).map(f=>`${f.nome} <${f.email}>: ${f.erro||""}`).join("\n"));
+}
+async function chamaAviso(body){
+  const { data, error } = await sb.functions.invoke("aviso-trimestral",{ body });
+  if (error) { const j = await error.context?.json?.().catch(()=>null); throw new Error(j?.erro || error.message); }
+  if (data?.erro) throw new Error(data.erro);
+  return data;
 }
 async function enviaAviso(teste){
   const trimestre = $("avTri").value;
-  const n = PESSOAS.filter(p=>p.aprovado&&p.email).length;
-  if (!teste && !confirm(`Enviar o aviso do ${trimestre} para ${n} pessoas aprovadas?`)) return;
-  $("btnTeste").disabled = $("btnEnviar").disabled = true; msg($("msgAviso"),"Enviando… isso pode levar alguns minutos.");
-  const { data, error } = await sb.functions.invoke("aviso-trimestral",{ body:{ trimestre, teste } });
-  $("btnTeste").disabled = $("btnEnviar").disabled = false;
-  let erro = error ? (await error.context?.json?.().catch(()=>null))?.erro || error.message : data?.erro;
-  if (erro) return msg($("msgAviso"), erro, "erro");
-  msg($("msgAviso"), teste ? `Teste enviado para ${EU}.` : `Enviado para ${data.enviados} pessoas.` + (data.falhas.length?` Falhou para: ${data.falhas.join(", ")}`:""), data.falhas.length?"erro":"ok");
-  carregaAvisos();
+  const n = new Set(PESSOAS.filter(p=>p.aprovado&&p.email).map(p=>p.email)).size;
+  if (!teste && !confirm(`Enviar o aviso do ${trimestre} para as ${n} pessoas aprovadas?\n\nQuem já recebeu o aviso deste trimestre não recebe de novo. O envio é feito aos poucos e pode levar alguns minutos: mantenha esta página aberta.`)) return;
+  $("btnTeste").disabled = $("btnEnviar").disabled = true;
+  try {
+    if (teste){
+      msg($("msgAviso"),"Enviando teste…");
+      const d = await chamaAviso({ trimestre, teste:true });
+      msg($("msgAviso"), d.enviados ? `Teste enviado para ${EU}.` : `O teste falhou: ${d.ultimoErro}`, d.enviados?"ok":"erro");
+      return;
+    }
+    const ignorar = []; let d, pausas = 0;
+    while (true){
+      d = await chamaAviso({ trimestre, ignorar });
+      ignorar.push(...d.falhas);
+      if (d.pausado){
+        pausas++;
+        if (pausas > 3){ msg($("msgAviso"), `O servidor de e-mail limitou os envios (${d.ultimoErro}). ${d.jaEnviados} de ${d.total} já receberam. Tente de novo mais tarde: só os que faltam serão enviados.`, "erro"); break; }
+        for (let s=90; s>0; s--){ msg($("msgAviso"), `${d.jaEnviados} de ${d.total} enviados. O servidor de e-mail pediu uma pausa; continuando em ${s}s… (mantenha a página aberta)`); await new Promise(r=>setTimeout(r,1000)); }
+        continue;
+      }
+      pausas = 0;
+      msg($("msgAviso"), `Enviando… ${d.jaEnviados} de ${d.total} já receberam.` + (ignorar.length?` ${ignorar.length} falharam.`:""));
+      if (d.faltam <= 0) {
+        msg($("msgAviso"), `Concluído: ${d.jaEnviados} de ${d.total} receberam o aviso.` + (ignorar.length?` ${ignorar.length} falharam (clique no número de falhas abaixo para ver).`:""), ignorar.length?"erro":"ok");
+        break;
+      }
+    }
+  } catch(e){ msg($("msgAviso"), "Erro: " + e.message, "erro"); }
+  finally { $("btnTeste").disabled = $("btnEnviar").disabled = false; carregaAvisos(); }
 }
 $("btnTeste").onclick = () => enviaAviso(true);
 $("btnEnviar").onclick = () => enviaAviso(false);
