@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src https://rdaqtgbfyrqlnkzpokki.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Meus dízimos · Tesouraria Videira</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{--bg:#f6f4ef;--card:#fff;--ink:#1f2a24;--mut:#6b746e;--line:#e3dfd6;--vinho:#6d1f3a;--verde:#2f6b4f;--erro:#a3302b}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.45}
+  header{background:var(--vinho);color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  header h1{font-size:18px;margin:0;font-weight:600}
+  header small{opacity:.8}
+  main{max-width:900px;margin:0 auto;padding:20px 16px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:16px}
+  .login{max-width:420px;margin:40px auto}
+  label{display:block;font-size:14px;color:var(--mut);margin-bottom:6px}
+  input,select{width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;font-size:16px;background:#fff}
+  button{background:var(--vinho);color:#fff;border:0;border-radius:8px;padding:12px 18px;font-size:16px;cursor:pointer}
+  button.sec{background:#fff;color:var(--vinho);border:1px solid var(--vinho)}
+  button:disabled{opacity:.5;cursor:default}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+  .row>*{flex:1;min-width:140px}
+  .msg{margin-top:12px;font-size:14px}
+  .msg.erro{color:var(--erro)} .msg.ok{color:var(--verde)}
+  .hide{display:none!important}
+  table{width:100%;border-collapse:collapse;font-size:15px}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+  th{font-size:13px;color:var(--mut);font-weight:600}
+  td.v,th.v{text-align:right;font-variant-numeric:tabular-nums}
+  .tot{display:flex;gap:12px;flex-wrap:wrap}
+  .tot div{flex:1;min-width:150px;background:var(--bg);border-radius:10px;padding:12px}
+  .tot b{display:block;font-size:22px}
+  .tot span{font-size:13px;color:var(--mut)}
+  .tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+  .tabs button{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  .tabs button.on{background:var(--vinho);color:#fff;border-color:var(--vinho)}
+  .tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:20px;background:#eee}
+  .tag.ok{background:#e1efe7;color:var(--verde)} .tag.pend{background:#f6e7d8;color:#8a5a1c}
+  .mes td{background:#faf8f4;font-weight:600}
+  .small{font-size:13px;color:var(--mut)}
+  .linkbtn{background:none;color:var(--vinho);padding:0;border:0;font-size:14px;text-decoration:underline}
+  @media print{header button,.noprint{display:none!important} body{background:#fff} .card{border:0}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Tesouraria Videira</h1><small id="quem">Histórico de dízimos</small></div>
+  <button id="sair" class="sec hide" style="background:transparent;color:#fff;border-color:#fff">Sair</button>
+</header>
+<main>
+
+  <!-- LOGIN -->
+  <section id="vLogin" class="card login hide">
+    <h2 style="margin-top:0">Entrar</h2>
+    <div id="passo1">
+      <label for="email">Seu e-mail cadastrado na tesouraria</label>
+      <input id="email" type="email" autocomplete="email" placeholder="nome@exemplo.com">
+      <p class="small">Vamos enviar um código de acesso para esse e-mail.</p>
+      <button id="btnCodigo" style="width:100%">Receber código</button>
+    </div>
+    <div id="passo2" class="hide">
+      <p>Enviamos um código para <b id="emailMostra"></b>. Confira também a caixa de spam.</p>
+      <label for="codigo">Código recebido</label>
+      <input id="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="000000">
+      <div class="row" style="margin-top:12px">
+        <button id="btnEntrar">Entrar</button>
+        <button id="btnVoltar" class="sec">Trocar e-mail</button>
+      </div>
+    </div>
+    <div id="msgLogin" class="msg"></div>
+  </section>
+
+  <!-- LÍDER -->
+  <section id="vLider" class="hide">
+    <div id="semCadastro" class="card hide">
+      <h2 style="margin-top:0">Acesso ainda não liberado</h2>
+      <p>Seu e-mail <b id="emailSem"></b> ainda não está liberado pela tesouraria. Se você é líder, discipulador, obreiro ou pastor, peça à tesouraria para conferir o seu cadastro.</p>
+    </div>
+    <div id="extrato"></div>
+  </section>
+
+  <!-- ADMIN -->
+  <section id="vAdmin" class="hide">
+    <div class="tabs noprint">
+      <button data-t="pessoas" class="on">Liderança e acessos</button>
+      <button data-t="extrato">Ver extrato</button>
+      <button data-t="aviso">Aviso trimestral</button>
+    </div>
+
+    <div id="tPessoas" class="card">
+      <div class="row noprint">
+        <div><label>Igreja</label><select id="fIgreja"><option value="">Todas</option><option>POA</option><option>Gramado</option></select></div>
+        <div><label>Situação</label><select id="fSit"><option value="">Todas</option><option value="ok">Aprovado</option><option value="pend">Pendente</option><option value="sem">Sem e-mail</option></select></div>
+        <div style="flex:2"><label>Buscar</label><input id="fBusca" placeholder="Nome ou e-mail"></div>
+      </div>
+      <p class="small" id="resumo"></p>
+      <div style="overflow-x:auto"><table><thead><tr><th>Nome</th><th>Igreja</th><th>Função</th><th>E-mail</th><th>Acesso</th><th></th></tr></thead><tbody id="tbPessoas"></tbody></table></div>
+    </div>
+
+    <div id="tExtrato" class="card hide">
+      <label>Escolha a pessoa</label>
+      <select id="selPessoa"></select>
+      <div id="extratoAdmin" style="margin-top:16px"></div>
+    </div>
+
+    <div id="tAviso" class="card hide">
+      <h3 style="margin-top:0">Aviso trimestral</h3>
+      <p>Envia, a partir do e-mail da tesouraria, um aviso a cada pessoa aprovada com e-mail dizendo que o extrato do trimestre está disponível. O aviso não traz valores: para ver, a pessoa entra no portal com o código.</p>
+      <div class="row">
+        <div><label>Trimestre</label><select id="avTri"></select></div>
+        <div style="flex:0"><button id="btnTeste" class="sec">Enviar teste para mim</button></div>
+        <div style="flex:0"><button id="btnEnviar">Enviar para todos</button></div>
+      </div>
+      <div id="msgAviso" class="msg"></div>
+      <h4>Envios anteriores</h4>
+      <table><thead><tr><th>Trimestre</th><th>Enviado em</th><th>Por</th><th class="v">Destinatários</th><th class="v">Falhas</th></tr></thead><tbody id="tbAvisos"></tbody></table>
+    </div>
+  </section>
+
+  <p id="carregando" class="small">Carregando…</p>
+</main>
+
+<script>
+const SUPABASE_URL = "https://rdaqtgbfyrqlnkzpokki.supabase.co";
+const SUPABASE_KEY = "sb_publishable_nsxIceCDnFwkfneCSPDwdA_75CIMeUR";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const brl = c => (c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const dataBR = d => d.split("-").reverse().join("/");
+const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let PESSOAS = [], EU = null;
+
+function mostra(v){ ["vLogin","vLider","vAdmin"].forEach(x=>$(x).classList.toggle("hide",x!==v)); $("carregando").classList.add("hide"); $("sair").classList.toggle("hide", v==="vLogin"); }
+function msg(el, t, tipo){ el.textContent = t; el.className = "msg " + (tipo||""); }
+
+// ---------- Login ----------
+$("btnCodigo").onclick = async () => {
+  const email = $("email").value.trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) return msg($("msgLogin"),"Digite um e-mail válido.","erro");
+  $("btnCodigo").disabled = true; msg($("msgLogin"),"Enviando…");
+  const { error } = await sb.auth.signInWithOtp({ email, options:{ shouldCreateUser:true } });
+  $("btnCodigo").disabled = false;
+  if (error) return msg($("msgLogin"), /rate|seconds/i.test(error.message) ? "Aguarde um minuto antes de pedir outro código." : "Não foi possível enviar o código: " + error.message, "erro");
+  $("emailMostra").textContent = email; $("passo1").classList.add("hide"); $("passo2").classList.remove("hide");
+  msg($("msgLogin"),""); $("codigo").focus();
+};
+$("btnVoltar").onclick = () => { $("passo2").classList.add("hide"); $("passo1").classList.remove("hide"); msg($("msgLogin"),""); };
+$("btnEntrar").onclick = async () => {
+  const email = $("emailMostra").textContent, token = $("codigo").value.replace(/\D/g,"");
+  if (token.length < 6) return msg($("msgLogin"),"Digite o código completo.","erro");
+  $("btnEntrar").disabled = true;
+  const { error } = await sb.auth.verifyOtp({ email, token, type:"email" });
+  $("btnEntrar").disabled = false;
+  if (error) return msg($("msgLogin"),"Código inválido ou expirado. Peça um novo código.","erro");
+  iniciar();
+};
+$("codigo").addEventListener("keydown", e => { if (e.key==="Enter") $("btnEntrar").click(); });
+$("email").addEventListener("keydown", e => { if (e.key==="Enter") $("btnCodigo").click(); });
+$("sair").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+// ---------- Extrato ----------
+async function carregaLanc(igreja, cod){
+  const { data, error } = await sb.from("lancamentos").select("data,valor_centavos,forma").eq("igreja",igreja).eq("cod",cod).order("data",{ascending:false});
+  if (error) throw error; return data;
+}
+function htmlExtrato(p, lanc){
+  const anos = [...new Set(lanc.map(l=>l.data.slice(0,4)))].sort().reverse();
+  const ano = anos[0] || String(new Date().getFullYear());
+  const doAno = lanc.filter(l=>l.data.startsWith(ano));
+  const total = doAno.reduce((s,l)=>s+l.valor_centavos,0);
+  const meses = new Set(doAno.map(l=>l.data.slice(5,7))).size;
+  let linhas = "", mesAtual = "";
+  for (const l of lanc){
+    const m = l.data.slice(0,7);
+    if (m !== mesAtual){
+      mesAtual = m;
+      const tm = lanc.filter(x=>x.data.startsWith(m)).reduce((s,x)=>s+x.valor_centavos,0);
+      linhas += `<tr class="mes"><td colspan="2">${MESES[+m.slice(5)-1]} de ${m.slice(0,4)}</td><td class="v">${brl(tm)}</td></tr>`;
+    }
+    linhas += `<tr><td>${dataBR(l.data)}</td><td>${esc(l.forma)}</td><td class="v">${brl(l.valor_centavos)}</td></tr>`;
+  }
+  return `<div class="card">
+    <div class="row" style="align-items:center"><div><h2 style="margin:0">${esc(p.nome)}</h2><span class="small">${esc(p.funcao||"")} · Videira ${esc(p.igreja==="POA"?"Porto Alegre":p.igreja)}</span></div>
+    <div style="flex:0" class="noprint"><button class="sec" onclick="window.print()">Imprimir</button></div></div>
+    <div class="tot" style="margin-top:16px"><div><span>Total em ${ano}</span><b>${brl(total)}</b></div><div><span>Lançamentos em ${ano}</span><b>${doAno.length}</b></div><div><span>Meses com dízimo</span><b>${meses}</b></div></div>
+  </div>
+  <div class="card">${lanc.length ? `<table><thead><tr><th>Data</th><th>Forma</th><th class="v">Valor</th></tr></thead><tbody>${linhas}</tbody></table>` : "<p>Nenhum lançamento encontrado.</p>"}
+  <p class="small" style="margin-top:14px">Lançamentos registrados pela tesouraria. Encontrou algo diferente do que você entregou? Fale com a tesouraria: tesouraria@videirapoa.com.br</p></div>`;
+}
+
+// ---------- Admin ----------
+function renderPessoas(){
+  const ig=$("fIgreja").value, sit=$("fSit").value, q=$("fBusca").value.trim().toLowerCase();
+  const lista = PESSOAS.filter(p => (!ig||p.igreja===ig) && (!sit || (sit==="ok"&&p.aprovado) || (sit==="pend"&&!p.aprovado&&p.email) || (sit==="sem"&&!p.email)) && (!q || p.nome.toLowerCase().includes(q) || (p.email||"").includes(q)));
+  const ap = PESSOAS.filter(p=>p.aprovado).length, se = PESSOAS.filter(p=>!p.email).length;
+  $("resumo").textContent = `${PESSOAS.length} pessoas · ${ap} aprovadas · ${se} sem e-mail · mostrando ${lista.length}`;
+  $("tbPessoas").innerHTML = lista.map(p => `<tr>
+    <td>${esc(p.nome)}</td><td>${esc(p.igreja)}</td><td class="small">${esc(p.funcao||"")}</td>
+    <td><input data-k="${p.igreja}|${p.cod}" class="emailIn" value="${esc(p.email||"")}" placeholder="sem e-mail" style="padding:6px;font-size:14px;min-width:200px"></td>
+    <td>${p.aprovado ? '<span class="tag ok">Aprovado</span>' : '<span class="tag pend">Pendente</span>'}</td>
+    <td><button class="linkbtn" data-ap="${p.igreja}|${p.cod}">${p.aprovado?"Bloquear":"Aprovar"}</button></td></tr>`).join("");
+}
+async function salvaPessoa(k, campos){
+  const [igreja,cod] = k.split("|");
+  const { error } = await sb.from("pessoas").update({...campos, atualizado_em:new Date().toISOString()}).eq("igreja",igreja).eq("cod",cod);
+  if (error) { alert("Não foi possível salvar: " + error.message); return false; }
+  Object.assign(PESSOAS.find(p=>p.igreja===igreja&&p.cod===cod), campos); return true;
+}
+$("tbPessoas").addEventListener("click", async e => {
+  const k = e.target.dataset.ap; if (!k) return;
+  const p = PESSOAS.find(x=>x.igreja+"|"+x.cod===k);
+  if (!p.aprovado && !p.email) return alert("Cadastre o e-mail antes de aprovar.");
+  if (await salvaPessoa(k, p.aprovado ? {aprovado:false, aprovado_por:null, aprovado_em:null} : {aprovado:true, aprovado_por:EU, aprovado_em:new Date().toISOString()})) renderPessoas();
+});
+$("tbPessoas").addEventListener("change", async e => {
+  if (!e.target.classList.contains("emailIn")) return;
+  const v = e.target.value.trim().toLowerCase();
+  if (v && !/^\S+@\S+\.\S+$/.test(v)) { alert("E-mail inválido."); return; }
+  if (await salvaPessoa(e.target.dataset.k, {email: v || null})) { e.target.style.borderColor = "var(--verde)"; }
+});
+["fIgreja","fSit"].forEach(id=>$(id).onchange=renderPessoas); $("fBusca").oninput=renderPessoas;
+
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
+  $("tPessoas").classList.toggle("hide", b.dataset.t!=="pessoas");
+  $("tExtrato").classList.toggle("hide", b.dataset.t!=="extrato");
+  $("tAviso").classList.toggle("hide", b.dataset.t!=="aviso");
+  if (b.dataset.t==="aviso") carregaAvisos();
+});
+$("selPessoa").onchange = async () => {
+  const k = $("selPessoa").value; if (!k) return $("extratoAdmin").innerHTML="";
+  const p = PESSOAS.find(x=>x.igreja+"|"+x.cod===k);
+  $("extratoAdmin").innerHTML = "<p class='small'>Carregando…</p>";
+  $("extratoAdmin").innerHTML = htmlExtrato(p, await carregaLanc(p.igreja,p.cod));
+};
+
+function trimestres(){
+  // padrão: o último trimestre já fechado; o trimestre em andamento vem em segundo
+  const out=[], d=new Date(); let a=d.getFullYear(), t=Math.floor(d.getMonth()/3)+1;
+  const atual = `${t}º trimestre de ${a}`;
+  for (let i=0;i<5;i++){ t--; if(!t){t=4;a--;} out.push(`${t}º trimestre de ${a}`); }
+  out.splice(1,0,atual); return out;
+}
+async function carregaAvisos(){
+  const { data } = await sb.from("avisos").select("*").order("enviado_em",{ascending:false}).limit(20);
+  $("tbAvisos").innerHTML = (data||[]).map(a=>`<tr><td>${esc(a.trimestre)}</td><td>${new Date(a.enviado_em).toLocaleString("pt-BR")}</td><td class="small">${esc(a.enviado_por)}</td><td class="v">${a.destinatarios??""}</td><td class="v">${a.falhas??""}</td></tr>`).join("") || "<tr><td colspan='5' class='small'>Nenhum envio ainda.</td></tr>";
+}
+async function enviaAviso(teste){
+  const trimestre = $("avTri").value;
+  const n = PESSOAS.filter(p=>p.aprovado&&p.email).length;
+  if (!teste && !confirm(`Enviar o aviso do ${trimestre} para ${n} pessoas aprovadas?`)) return;
+  $("btnTeste").disabled = $("btnEnviar").disabled = true; msg($("msgAviso"),"Enviando… isso pode levar alguns minutos.");
+  const { data, error } = await sb.functions.invoke("aviso-trimestral",{ body:{ trimestre, teste } });
+  $("btnTeste").disabled = $("btnEnviar").disabled = false;
+  let erro = error ? (await error.context?.json?.().catch(()=>null))?.erro || error.message : data?.erro;
+  if (erro) return msg($("msgAviso"), erro, "erro");
+  msg($("msgAviso"), teste ? `Teste enviado para ${EU}.` : `Enviado para ${data.enviados} pessoas.` + (data.falhas.length?` Falhou para: ${data.falhas.join(", ")}`:""), data.falhas.length?"erro":"ok");
+  carregaAvisos();
+}
+$("btnTeste").onclick = () => enviaAviso(true);
+$("btnEnviar").onclick = () => enviaAviso(false);
+
+// ---------- Início ----------
+async function iniciar(){
+  const { data:{ session } } = await sb.auth.getSession();
+  if (!session) return mostra("vLogin");
+  EU = session.user.email.toLowerCase();
+  $("quem").textContent = EU;
+  const { data:admin } = await sb.rpc("is_admin");
+  const { data:pess, error } = await sb.from("pessoas").select("*").order("nome");
+  if (error) { mostra("vLogin"); return msg($("msgLogin"),"Erro ao carregar: "+error.message,"erro"); }
+  PESSOAS = pess || [];
+  if (admin === true){
+    mostra("vAdmin");
+    renderPessoas();
+    $("selPessoa").innerHTML = "<option value=''>Selecione…</option>" + PESSOAS.map(p=>`<option value="${p.igreja}|${p.cod}">${esc(p.nome)} (${p.igreja})</option>`).join("");
+    $("avTri").innerHTML = trimestres().map(t=>`<option>${t}</option>`).join("");
+    return;
+  }
+  mostra("vLider");
+  if (!PESSOAS.length){ $("emailSem").textContent = EU; $("semCadastro").classList.remove("hide"); return; }
+  let html = "";
+  for (const p of PESSOAS) html += htmlExtrato(p, await carregaLanc(p.igreja,p.cod));
+  $("extrato").innerHTML = html;
+}
+iniciar();
+</script>
+</body>
+</html>
