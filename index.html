@@ -121,6 +121,19 @@
         <div style="flex:0"><button id="btnEnviar">Enviar para todos</button></div>
       </div>
       <div id="msgAviso" class="msg"></div>
+
+      <h4 style="margin-top:28px">Enviar só para pessoas escolhidas</h4>
+      <p class="small" style="margin-top:0">Para reenviar a alguém ou mandar o extrato a um líder específico, sem enviar para todos. Só aparecem pessoas aprovadas com e-mail. O extrato completo, com valores, vai apenas para o e-mail cadastrado da própria pessoa.</p>
+      <div class="row">
+        <div><label>O que enviar</label><select id="selTipo"><option value="extrato">Extrato completo do ano (com valores)</option><option value="aviso">Aviso do trimestre acima (sem valores)</option></select></div>
+        <div style="flex:2"><label>Buscar pessoa</label><input id="selBusca" placeholder="Digite parte do nome ou do e-mail"></div>
+      </div>
+      <div id="selLista" style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:10px;padding:6px 10px;background:#fff"></div>
+      <div class="row" style="margin-top:10px;align-items:center">
+        <div class="small" id="selConta">Nenhuma pessoa escolhida.</div>
+        <div style="flex:0"><button id="btnSel">Enviar para escolhidos</button></div>
+      </div>
+      <div id="msgSel" class="msg"></div>
       <h4>Envios anteriores</h4>
       <table><thead><tr><th>Trimestre</th><th>Enviado em</th><th>Por</th><th class="v">Destinatários</th><th class="v">Falhas</th></tr></thead><tbody id="tbAvisos"></tbody></table>
     </div>
@@ -240,13 +253,16 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   $("tPessoas").classList.toggle("hide", b.dataset.t!=="pessoas");
   $("tExtrato").classList.toggle("hide", b.dataset.t!=="extrato");
   $("tAviso").classList.toggle("hide", b.dataset.t!=="aviso");
-  if (b.dataset.t==="aviso") carregaAvisos();
+  if (b.dataset.t==="aviso") { carregaAvisos(); renderSel(); }
 });
 $("selPessoa").onchange = async () => {
   const k = $("selPessoa").value; if (!k) return $("extratoAdmin").innerHTML="";
   const p = PESSOAS.find(x=>x.igreja+"|"+x.cod===k);
   $("extratoAdmin").innerHTML = "<p class='small'>Carregando…</p>";
   $("extratoAdmin").innerHTML = htmlExtrato(p, await carregaLanc(p.igreja,p.cod));
+  if (p.aprovado && p.email) $("extratoAdmin").insertAdjacentHTML("afterbegin", `<div class="row noprint" style="margin-bottom:12px;align-items:center"><div class="small">Enviar este extrato para ${esc(p.email)}?</div><div style="flex:0"><button class="sec" id="btnMandaExtrato">Enviar extrato por e-mail</button></div></div><div id="msgSel2" class="msg"></div>`),
+    $("btnMandaExtrato").onclick = async () => { const k=p.igreja+"|"+p.cod; if(!confirm(`Enviar o extrato completo, com valores, para ${p.nome} (${p.email})?`)) return; $("btnMandaExtrato").disabled=true; try{ const d=await chamaAviso({tipo:"extrato", ano:String(new Date().getFullYear()), pessoas:[{igreja:p.igreja,cod:p.cod}]}); msg($("msgSel2"), d.enviados?`Extrato enviado para ${p.email}.`:`Não foi enviado: ${d.ultimoErro}`, d.enviados?"ok":"erro"); }catch(e){ msg($("msgSel2"),"Erro: "+e.message,"erro"); } finally{ $("btnMandaExtrato").disabled=false; } };
+  else $("extratoAdmin").insertAdjacentHTML("afterbegin", `<p class="small noprint">Para enviar este extrato por e-mail, a pessoa precisa estar aprovada e ter e-mail cadastrado.</p>`);
 };
 
 function trimestres(){
@@ -302,6 +318,35 @@ async function enviaAviso(teste){
   } catch(e){ msg($("msgAviso"), "Erro: " + e.message, "erro"); }
   finally { $("btnTeste").disabled = $("btnEnviar").disabled = false; carregaAvisos(); }
 }
+const ESCOLHIDOS = new Set();
+function renderSel(){
+  const q = $("selBusca").value.trim().toLowerCase();
+  const lista = PESSOAS.filter(p=>p.aprovado && p.email && (!q || p.nome.toLowerCase().includes(q) || p.email.includes(q)) );
+  const mostrar = q ? lista : lista.filter(p=>ESCOLHIDOS.has(p.igreja+"|"+p.cod));
+  $("selLista").innerHTML = mostrar.length ? mostrar.slice(0,60).map(p=>{ const k=p.igreja+"|"+p.cod; return `<label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px;margin:6px 0"><input type="checkbox" data-sel="${k}" style="width:auto" ${ESCOLHIDOS.has(k)?"checked":""}> ${esc(p.nome)} <span class="small">(${p.igreja} · ${esc(p.email)})</span></label>`; }).join("")
+    : `<p class="small">${q ? "Ninguém encontrado." : "Digite um nome acima para escolher as pessoas."}</p>`;
+  const n = ESCOLHIDOS.size;
+  $("selConta").textContent = n ? `${n} escolhida${n>1?"s":""}: ` + [...ESCOLHIDOS].map(k=>PESSOAS.find(p=>p.igreja+"|"+p.cod===k)?.nome).join(", ") : "Nenhuma pessoa escolhida.";
+}
+$("selBusca").oninput = renderSel;
+$("selLista").addEventListener("change", e => { const k=e.target.dataset.sel; if(!k) return; e.target.checked ? ESCOLHIDOS.add(k) : ESCOLHIDOS.delete(k); renderSel(); });
+async function enviaEscolhidos(chaves, tipo){
+  if (!chaves.length) return msg($("msgSel"),"Escolha pelo menos uma pessoa.","erro");
+  if (chaves.length > 20) return msg($("msgSel"),"Escolha no máximo 20 pessoas por vez.","erro");
+  const nomes = chaves.map(k=>PESSOAS.find(p=>p.igreja+"|"+p.cod===k)?.nome);
+  const ano = String(new Date().getFullYear() - (new Date().getMonth()===0 && new Date().getDate()<15 ? 1 : 0));
+  const oque = tipo==="extrato" ? `o extrato completo de ${ano}, com valores,` : `o aviso do ${$("avTri").value}`;
+  if (!confirm(`Enviar ${oque} para:\n\n${nomes.join("\n")}\n\nCada um recebe no próprio e-mail cadastrado.`)) return;
+  $("btnSel").disabled = true; msg($("msgSel"),"Enviando…");
+  try {
+    const d = await chamaAviso({ tipo, ano, trimestre: $("avTri").value, pessoas: chaves.map(k=>{const [igreja,cod]=k.split("|"); return {igreja,cod};}) });
+    if (d.pausado) msg($("msgSel"), `O servidor de e-mail pediu uma pausa (${d.ultimoErro}). Enviados: ${d.enviadosPara.join(", ")||"nenhum"}. Tente os demais em alguns minutos.`, "erro");
+    else msg($("msgSel"), `Enviado para: ${d.enviadosPara.join(", ")||"ninguém"}.` + (d.falhas.length?` Falhou para: ${d.falhas.join(", ")}.`:""), d.falhas.length?"erro":"ok");
+    if (!d.falhas.length && !d.pausado) { ESCOLHIDOS.clear(); $("selBusca").value=""; renderSel(); }
+  } catch(e){ msg($("msgSel"),"Erro: "+e.message,"erro"); }
+  finally { $("btnSel").disabled = false; carregaAvisos(); }
+}
+$("btnSel").onclick = () => enviaEscolhidos([...ESCOLHIDOS], $("selTipo").value);
 $("btnTeste").onclick = () => enviaAviso(true);
 $("btnEnviar").onclick = () => enviaAviso(false);
 
